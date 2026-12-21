@@ -1,0 +1,81 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  FAN
+  ADMIN
+}
+
+model User {
+  id            String         @id @default(uuid()) @db.Uuid
+  name          String
+  email         String         @unique
+  password      String
+  role          Role           @default(FAN)
+  createdAt     DateTime       @default(now())
+  refreshTokens RefreshToken[]
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  token     String   @unique
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}  
+
+enum MatchStatus {
+  UPCOMING
+  LIVE
+  PAUSED
+  COMPLETED
+}
+
+model Match {
+  id          String      @id
+  teamA       String
+  teamB       String
+  status      MatchStatus @default(UPCOMING)
+  currentSeq  Int         @default(0)
+  totalRuns   Int         @default(0)
+  wickets     Int         @default(0)
+  legalBalls  Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  balls       Ball[]
+}
+
+model Ball {
+  id         String   @id @default(uuid()) @db.Uuid
+  matchId    String
+  match      Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  seq        Int
+  overNumber Int
+  ballNumber Int
+  batterName  String
+  bowlerName  String
+  batterRuns Int      @default(0)
+  extras     Int      @default(0)
+  totalRuns  Int      @default(0)
+  isWicket   Boolean  @default(false)
+  isLegal    Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  @@unique([matchId, seq])
+  @@index([matchId, overNumber])
+}
