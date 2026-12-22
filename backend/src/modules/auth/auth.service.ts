@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import jwt, { type SignOptions } from "jsonwebtoken";
 import { prisma } from "../../lib/prisma.js";
 import { ApiError } from "../../utils/apiError.js";
-import type { AuthPayload } from "../../middleware/authenticate.js";
+import type { AuthPayload } from "../../middlewares/authenticate.js";
 import type { LoginInput, SignupInput } from "./auth.schema.js";
 
 export const ACCESS_TOKEN_EXPIRY = (process.env.JWT_ACCESS_SECRET_EXPIRY ||
