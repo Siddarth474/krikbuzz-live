@@ -33,6 +33,7 @@ export const matchesControllers = {
         parsedParams.data.id,
         parsedQuery.data.since,
       );
+      
       return res.status(200).json(data);
     } catch (error) {
       next(error);

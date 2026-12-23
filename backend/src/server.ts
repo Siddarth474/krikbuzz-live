@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { createServer } from "node:http";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -6,10 +7,18 @@ import { authRouter } from "./modules/auth/auth.route.js";
 import { matchesRouter } from "./modules/matches/matches.route.js";
 import { simulatorRouter } from "./modules/simulator/simulator.route.js";
 import { ballSimulator } from "./modules/simulator/ballSimulator.js";
+import { broadcastBall, initSocket } from "./lib/socket.js";
 import { ApiResponse } from "./utils/apiResponse.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 
 const app = express();
+const httpServer = createServer(app);
+const io = initSocket(httpServer);
+
+ballSimulator.setOnBallCreated((ball) => {
+  broadcastBall(ball);
+});
+
 const PORT = Number(process.env.PORT) || 3000;
 
 app.use(cors({ origin: true, credentials: true }));
@@ -28,7 +37,7 @@ app.use("/api/simulator", simulatorRouter);
 
 app.use(errorHandler);
 
-const server = app.listen(PORT, () => {
+httpServer.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
   ballSimulator.init().catch((err) => {
     console.error("[Simulator] Failed to initialize demo match:", err);
@@ -37,7 +46,9 @@ const server = app.listen(PORT, () => {
 
 const handleShutdown = () => {
   ballSimulator.shutdown();
-  server.close(() => process.exit(0));
+  io.close(() => {
+    httpServer.close(() => process.exit(0));
+  });
 };
 
 process.on("SIGINT", handleShutdown);
