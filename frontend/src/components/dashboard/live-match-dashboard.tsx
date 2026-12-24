@@ -1,0 +1,200 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Card, CardContent } from "@/components/ui/card";
+import { DashboardHeader } from "./dashboard-header";
+import { DashboardTabs } from "./dashboard-tabs";
+import { PredictionsLeaderboard } from "./predictions-leaderboard";
+import { ScoreboardCard } from "./scoreboard-card";
+import {
+  applyBallToMatch,
+  type BallEvent,
+  type MatchSummary,
+} from "./types";
+import { useMatchSocket } from "@/hooks/use-match-socket";
+import { matchesService } from "@/services/matches.service";
+import { getApiErrorMessage } from "@/services/auth.service";
+
+const DEMO_MATCH_ID = "demo";
+const MAX_FEED_BALLS = 30;
+
+export function LiveMatchDashboard() {
+  const [match, setMatch] = useState<MatchSummary | null>(null);
+  const [balls, setBalls] = useState<BallEvent[]>([]);
+  const [initialSince, setInitialSince] = useState<number | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const currentCycleRef = useRef<number | null>(null);
+
+  const refreshMatch = useCallback(async () => { 
+    try {
+      const { matches } = await matchesService.getMatches();
+      const selected =
+        matches.find((item) => item.id === DEMO_MATCH_ID) ??
+        matches[0] ??
+        null;
+
+      if (selected) {
+        currentCycleRef.current = selected.currentCycle;
+        setMatch(selected);
+      }
+      return selected;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadInitialMatch() {
+      try {
+        setError(null);
+        const { matches } = await matchesService.getMatches();
+        if (cancelled) return;
+
+        const selected =
+          matches.find((item) => item.id === DEMO_MATCH_ID) ??
+          matches[0] ??
+          null;
+
+        setMatch(selected);
+        if (selected) {
+          currentCycleRef.current = selected.currentCycle;
+          // Fetch only current-cycle balls using cycleStartSeq
+          setInitialSince(selected.cycleStartSeq ?? 0);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(getApiErrorMessage(err, "Failed to load match info."));
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    loadInitialMatch();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleBall = useCallback(
+    (ball: BallEvent) => {
+      const isCycleRollover =
+        currentCycleRef.current !== null &&
+        ball.cycle > currentCycleRef.current;
+
+      if (isCycleRollover) {
+        currentCycleRef.current = ball.cycle;
+        // Start fresh feed for the new cycle, capped to latest balls
+        setBalls([ball]);
+      } else {
+        setBalls((prev) => {
+          if (prev.some((existing) => existing.seq === ball.seq)) return prev;
+          return [ball, ...prev]
+            .sort((a, b) => b.seq - a.seq)
+            .slice(0, MAX_FEED_BALLS);
+        });
+      }
+
+      // Instant local scoreboard update
+      setMatch((prev) => (prev ? applyBallToMatch(prev, ball) : prev));
+
+      // Also confirm exact DB state on cycle rollover
+      if (isCycleRollover) {
+        void refreshMatch();
+      }
+    },
+    [refreshMatch]
+  );
+
+  const { isConnected, socketError } = useMatchSocket({
+    matchId: match?.id ?? null,
+    initialSince: initialSince ?? 0,
+    enabled: Boolean(match) && initialSince !== null,
+    onBall: handleBall,
+  });
+
+  return (
+    <div className="min-h-dvh bg-background">
+      <DashboardHeader isConnected={isConnected} />
+
+      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6">
+          <div className="flex min-w-0 flex-col gap-5">
+            {isLoading ? (
+              <ScoreboardSkeleton />
+            ) : error ? (
+              <Card className="border-destructive/30 bg-destructive/5 shadow-sm">
+                <CardContent className="py-6 text-center text-sm text-destructive">
+                  {error}
+                </CardContent>
+              </Card>
+            ) : match ? (
+              <ScoreboardCard match={match} />
+            ) : (
+              <Card className="border-border/80 bg-card shadow-sm">
+                <CardContent className="py-8 text-center text-sm text-muted-foreground">
+                  No active match found.
+                </CardContent>
+              </Card>
+            )}
+
+            {socketError && (
+              <p
+                role="alert"
+                className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              >
+                {socketError}
+              </p>
+            )}
+
+            <DashboardTabs balls={balls} />
+          </div>
+
+          <aside aria-label="Prediction leaderboard">
+            <PredictionsLeaderboard />
+          </aside>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function ScoreboardSkeleton() {
+  return (
+    <Card className="border-border/80 bg-card shadow-sm [--card-spacing:--spacing(5)] sm:[--card-spacing:--spacing(6)]">
+      <CardContent className="flex flex-col gap-5">
+        <div className="flex items-center justify-between">
+          <div className="h-4 w-40 animate-pulse rounded bg-muted" />
+          <div className="h-6 w-16 animate-pulse rounded-full bg-muted" />
+        </div>
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
+          <div className="flex items-center gap-3">
+            <div className="size-11 animate-pulse rounded-xl bg-muted sm:size-13" />
+            <div className="flex flex-col gap-1.5">
+              <div className="h-4 w-12 animate-pulse rounded bg-muted" />
+              <div className="h-3 w-16 animate-pulse rounded bg-muted" />
+            </div>
+          </div>
+          <div className="flex flex-col items-center gap-2">
+            <div className="h-9 w-24 animate-pulse rounded bg-muted" />
+            <div className="h-3 w-32 animate-pulse rounded bg-muted" />
+          </div>
+          <div className="flex items-center justify-end gap-3">
+            <div className="flex flex-col items-end gap-1.5">
+              <div className="h-4 w-12 animate-pulse rounded bg-muted" />
+              <div className="h-3 w-8 animate-pulse rounded bg-muted" />
+            </div>
+            <div className="size-11 animate-pulse rounded-xl bg-muted sm:size-13" />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

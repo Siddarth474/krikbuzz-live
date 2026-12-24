@@ -108,10 +108,16 @@ export const ballSimulator = {
     isRunning = false;
     clearTimer();
 
+    const current = await prisma.match.findUnique({
+      where: { id: DEMO_MATCH_ID },
+      select: { currentSeq: true },
+    });
+
     const updated = await prisma.match.update({
       where: { id: DEMO_MATCH_ID },
       data: {
         currentCycle: { increment: 1 },
+        cycleStartSeq: current?.currentSeq ?? 0,
         totalRuns: 0,
         wickets: 0,
         legalBalls: 0,
@@ -178,6 +184,7 @@ export const ballSimulator = {
             ? {
                 currentSeq: nextSeq,
                 currentCycle: match.currentCycle + 1,
+                cycleStartSeq: nextSeq,
                 totalRuns: 0,
                 wickets: 0,
                 legalBalls: 0,

@@ -19,9 +19,12 @@ ballSimulator.setOnBallCreated((ball) => {
   broadcastBall(ball);
 });
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 5001; 
 
-app.use(cors({ origin: true, credentials: true }));
+app.use(cors({ 
+  origin: process.env.FRONTEND_URL, 
+  credentials: true
+}));
 app.use(express.json());
 app.use(cookieParser());
 

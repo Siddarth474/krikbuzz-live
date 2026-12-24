@@ -53,6 +53,7 @@ model Match {
   status      MatchStatus @default(UPCOMING)
   currentSeq  Int         @default(0)
   currentCycle Int        @default(1)
+  cycleStartSeq Int       @default(0)
   totalRuns   Int         @default(0)
   wickets     Int         @default(0)
   legalBalls  Int         @default(0)
