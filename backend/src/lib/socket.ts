@@ -2,6 +2,7 @@ import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
 import type { Ball } from "../../generated/prisma/client.js";
 import { matchesServices } from "../modules/matches/matches.service.js";
+import type { LeaderboardEntry } from "../modules/predictions/predictions.service.js";
 import { ApiError } from "../utils/apiError.js";
 
 export interface BallMessage extends Ball {
@@ -138,6 +139,58 @@ export function broadcastBall(ball: Ball): void {
       state.lastSentSeq = message.seq;
     }
   }
+}
+
+export interface PredictionOpenPayload {
+  matchId: string;
+  cycle: number;
+  innings: number;
+  overNumber: number;
+  locksAt: string;
+}
+
+export interface PredictionLockedPayload {
+  matchId: string;
+  cycle: number;
+  innings: number;
+  overNumber: number;
+}
+
+export interface PredictionScoredPayload {
+  matchId: string;
+  cycle: number;
+  innings: number;
+  overNumber: number;
+  actualRuns: number;
+  actualBucket: string;
+  scoredCount: number;
+}
+
+export function broadcastPredictionOpen(payload: PredictionOpenPayload): void {
+  if (!io) return;
+  io.to(getRoomName(payload.matchId)).emit("prediction:open", payload);
+}
+
+export function broadcastPredictionLocked(
+  payload: PredictionLockedPayload,
+): void {
+  if (!io) return;
+  io.to(getRoomName(payload.matchId)).emit("prediction:locked", payload);
+}
+
+export function broadcastPredictionScored(
+  payload: PredictionScoredPayload,
+): void {
+  if (!io) return;
+  io.to(getRoomName(payload.matchId)).emit("prediction:scored", payload);
+}
+
+export function broadcastLeaderboard(
+  matchId: string,
+  entries: LeaderboardEntry[],
+): void {
+  if (!io) return;
+  io.to(getRoomName(matchId)).emit("leaderboard:update", { matchId, entries });
 }
 
 export function getIO(): Server {

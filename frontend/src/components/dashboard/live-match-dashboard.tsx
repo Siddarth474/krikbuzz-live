@@ -6,13 +6,15 @@ import { DashboardHeader } from "./dashboard-header";
 import { DashboardTabs } from "./dashboard-tabs";
 import { PredictionsLeaderboard } from "./predictions-leaderboard";
 import { ScoreboardCard } from "./scoreboard-card";
-import {
-  applyBallToMatch,
-  type BallEvent,
-  type MatchSummary,
-} from "./types";
+import { applyBallToMatch, type BallEvent, type MatchSummary } from "./types";
 import { useMatchSocket } from "@/hooks/use-match-socket";
 import { matchesService } from "@/services/matches.service";
+import {
+  predictionsService,
+  type LeaderboardEntry,
+  type PredictionOpenPayload,
+  type PredictionScoredPayload,
+} from "@/services/predictions.service";
 import { getApiErrorMessage } from "@/services/auth.service";
 
 const DEMO_MATCH_ID = "demo";
@@ -21,19 +23,23 @@ const MAX_FEED_BALLS = 30;
 export function LiveMatchDashboard() {
   const [match, setMatch] = useState<MatchSummary | null>(null);
   const [balls, setBalls] = useState<BallEvent[]>([]);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [predictionWindow, setPredictionWindow] =
+    useState<PredictionOpenPayload | null>(null);
+  const [lastScored, setLastScored] = useState<PredictionScoredPayload | null>(
+    null,
+  );
   const [initialSince, setInitialSince] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const currentCycleRef = useRef<number | null>(null);
 
-  const refreshMatch = useCallback(async () => { 
+  const refreshMatch = useCallback(async () => {
     try {
       const { matches } = await matchesService.getMatches();
       const selected =
-        matches.find((item) => item.id === DEMO_MATCH_ID) ??
-        matches[0] ??
-        null;
+        matches.find((item) => item.id === DEMO_MATCH_ID) ?? matches[0] ?? null;
 
       if (selected) {
         currentCycleRef.current = selected.currentCycle;
@@ -64,6 +70,33 @@ export function LiveMatchDashboard() {
           currentCycleRef.current = selected.currentCycle;
           // Fetch only current-cycle balls using cycleStartSeq
           setInitialSince(selected.cycleStartSeq ?? 0);
+
+          // Recover active prediction window on page reload
+          if (
+            selected.predictionStatus === "OPEN" &&
+            selected.predictionLocksAt &&
+            new Date(selected.predictionLocksAt).getTime() > Date.now()
+          ) {
+            setPredictionWindow({
+              matchId: selected.id,
+              cycle: selected.currentCycle,
+              innings: 1,
+              overNumber: Math.floor(selected.legalBalls / 6),
+              locksAt: selected.predictionLocksAt,
+            });
+          }
+
+          // Load initial leaderboard
+          try {
+            const { entries } = await predictionsService.getLeaderboard(
+              selected.id,
+            );
+            if (!cancelled) {
+              setLeaderboard(entries);
+            }
+          } catch {
+            // Keep empty leaderboard on initial failure; live updates will fill it
+          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -110,7 +143,29 @@ export function LiveMatchDashboard() {
         void refreshMatch();
       }
     },
-    [refreshMatch]
+    [refreshMatch],
+  );
+
+  const handlePredictionOpen = useCallback((payload: PredictionOpenPayload) => {
+    setPredictionWindow(payload);
+  }, []);
+
+  const handlePredictionLocked = useCallback(() => {
+    setPredictionWindow(null);
+  }, []);
+
+  const handlePredictionScored = useCallback(
+    (payload: PredictionScoredPayload) => {
+      setLastScored(payload);
+    },
+    [],
+  );
+
+  const handleLeaderboardUpdate = useCallback(
+    (payload: { matchId: string; entries: LeaderboardEntry[] }) => {
+      setLeaderboard(payload.entries);
+    },
+    [],
   );
 
   const { isConnected, socketError } = useMatchSocket({
@@ -118,6 +173,10 @@ export function LiveMatchDashboard() {
     initialSince: initialSince ?? 0,
     enabled: Boolean(match) && initialSince !== null,
     onBall: handleBall,
+    onPredictionOpen: handlePredictionOpen,
+    onPredictionLocked: handlePredictionLocked,
+    onPredictionScored: handlePredictionScored,
+    onLeaderboardUpdate: handleLeaderboardUpdate,
   });
 
   return (
@@ -154,11 +213,16 @@ export function LiveMatchDashboard() {
               </p>
             )}
 
-            <DashboardTabs balls={balls} />
+            <DashboardTabs
+              matchId={match?.id ?? null}
+              balls={balls}
+              predictionWindow={predictionWindow}
+              lastScored={lastScored}
+            />
           </div>
 
           <aside aria-label="Prediction leaderboard">
-            <PredictionsLeaderboard />
+            <PredictionsLeaderboard entries={leaderboard} />
           </aside>
         </div>
       </main>

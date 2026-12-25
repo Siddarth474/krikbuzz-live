@@ -3,9 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import type { BallEvent } from "@/components/dashboard/types";
+import type {
+  LeaderboardEntry,
+  PredictionLockedPayload,
+  PredictionOpenPayload,
+  PredictionScoredPayload,
+} from "@/services/predictions.service";
 
 interface BallMessage extends BallEvent {
   type: "ball";
+}
+
+interface LeaderboardUpdatePayload {
+  matchId: string;
+  entries: LeaderboardEntry[];
 }
 
 interface UseMatchSocketOptions {
@@ -13,6 +24,10 @@ interface UseMatchSocketOptions {
   initialSince?: number;
   enabled?: boolean;
   onBall: (ball: BallEvent) => void;
+  onPredictionOpen?: (payload: PredictionOpenPayload) => void;
+  onPredictionLocked?: (payload: PredictionLockedPayload) => void;
+  onPredictionScored?: (payload: PredictionScoredPayload) => void;
+  onLeaderboardUpdate?: (payload: LeaderboardUpdatePayload) => void;
 }
 
 export function useMatchSocket({
@@ -20,17 +35,42 @@ export function useMatchSocket({
   initialSince = 0,
   enabled = true,
   onBall,
+  onPredictionOpen,
+  onPredictionLocked,
+  onPredictionScored,
+  onLeaderboardUpdate,
 }: UseMatchSocketOptions) {
   const [isConnected, setIsConnected] = useState(false);
   const [socketError, setSocketError] = useState<string | null>(null);
 
   const lastSeqRef = useRef<number>(initialSince);
   const seenSeqRef = useRef<Set<number>>(new Set());
+
   const onBallRef = useRef(onBall);
+  const onPredictionOpenRef = useRef(onPredictionOpen);
+  const onPredictionLockedRef = useRef(onPredictionLocked);
+  const onPredictionScoredRef = useRef(onPredictionScored);
+  const onLeaderboardUpdateRef = useRef(onLeaderboardUpdate);
 
   useEffect(() => {
     onBallRef.current = onBall;
   }, [onBall]);
+
+  useEffect(() => {
+    onPredictionOpenRef.current = onPredictionOpen;
+  }, [onPredictionOpen]);
+
+  useEffect(() => {
+    onPredictionLockedRef.current = onPredictionLocked;
+  }, [onPredictionLocked]);
+
+  useEffect(() => {
+    onPredictionScoredRef.current = onPredictionScored;
+  }, [onPredictionScored]);
+
+  useEffect(() => {
+    onLeaderboardUpdateRef.current = onLeaderboardUpdate;
+  }, [onLeaderboardUpdate]);
 
   useEffect(() => {
     if (!enabled || !matchId) return;
@@ -86,6 +126,22 @@ export function useMatchSocket({
       }
 
       onBallRef.current(message);
+    });
+
+    socket.on("prediction:open", (payload: PredictionOpenPayload) => {
+      onPredictionOpenRef.current?.(payload);
+    });
+
+    socket.on("prediction:locked", (payload: PredictionLockedPayload) => {
+      onPredictionLockedRef.current?.(payload);
+    });
+
+    socket.on("prediction:scored", (payload: PredictionScoredPayload) => {
+      onPredictionScoredRef.current?.(payload);
+    });
+
+    socket.on("leaderboard:update", (payload: LeaderboardUpdatePayload) => {
+      onLeaderboardUpdateRef.current?.(payload);
     });
 
     // Ensure auto-reconnect requests only balls missed after lastSeqRef

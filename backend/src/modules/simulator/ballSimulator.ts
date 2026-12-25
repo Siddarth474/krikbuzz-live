@@ -1,16 +1,29 @@
 import { prisma } from "../../lib/prisma.js";
-import { MatchStatus } from "../../../generated/prisma/enums.js";
+import {
+  MatchStatus,
+  PredictionStatus,
+} from "../../../generated/prisma/enums.js";
 import type { Ball, Match } from "../../../generated/prisma/client.js";
+import {
+  broadcastLeaderboard,
+  broadcastPredictionLocked,
+  broadcastPredictionOpen,
+  broadcastPredictionScored,
+} from "../../lib/socket.js";
+import { predictionsServices } from "../predictions/predictions.service.js";
 import { getNextDelivery } from "./ballScript.js";
 
 const DEMO_MATCH_ID = "demo";
 const TICK_INTERVAL_MS = 3000;
+const PREDICTION_WINDOW_MS = 15_000;
+const DEFAULT_INNINGS = 1;
 const MAX_OVERS = 5;
 const MAX_WICKETS = 10;
 
 type BallCreatedHandler = (ball: Ball, match: Match) => void | Promise<void>;
 
 let timer: NodeJS.Timeout | null = null;
+let predictionTimer: NodeJS.Timeout | null = null;
 let isRunning = false;
 let isTicking = false;
 let onBallCreated: BallCreatedHandler | null = null;
@@ -22,14 +35,90 @@ function clearTimer(): void {
   }
 }
 
+function clearPredictionTimer(): void {
+  if (predictionTimer) {
+    clearTimeout(predictionTimer);
+    predictionTimer = null;
+  }
+}
+
 function scheduleNextTick(): void {
   clearTimer();
-  if (!isRunning) return;
+  if (!isRunning || predictionTimer) return;
 
   timer = setTimeout(async () => {
     await ballSimulator.tick();
     scheduleNextTick();
   }, TICK_INTERVAL_MS);
+}
+
+async function lockAndResume(): Promise<void> {
+  clearPredictionTimer();
+
+  try {
+    const match = await prisma.match.update({
+      where: { id: DEMO_MATCH_ID },
+      data: {
+        predictionStatus: PredictionStatus.LOCKED,
+        predictionLocksAt: null,
+      },
+    });
+
+    broadcastPredictionLocked({
+      matchId: match.id,
+      cycle: match.currentCycle,
+      innings: DEFAULT_INNINGS,
+      overNumber: Math.floor(match.legalBalls / 6),
+    });
+
+    console.log(
+      `[Simulator] Prediction window locked. Resuming over ${Math.floor(match.legalBalls / 6)} (cycle ${match.currentCycle})`,
+    );
+
+    if (isRunning && match.status === MatchStatus.LIVE) {
+      scheduleNextTick();
+    }
+  } catch (error) {
+    console.error("[Simulator] Failed to lock prediction window:", error);
+    if (isRunning) {
+      scheduleNextTick();
+    }
+  }
+}
+
+async function openPredictionWindow(
+  matchId: string,
+  cycle: number,
+  nextOverNumber: number,
+): Promise<void> {
+  clearTimer();
+  clearPredictionTimer();
+
+  const locksAt = new Date(Date.now() + PREDICTION_WINDOW_MS);
+
+  await prisma.match.update({
+    where: { id: matchId },
+    data: {
+      predictionStatus: PredictionStatus.OPEN,
+      predictionLocksAt: locksAt,
+    },
+  });
+
+  broadcastPredictionOpen({
+    matchId,
+    cycle,
+    innings: DEFAULT_INNINGS,
+    overNumber: nextOverNumber,
+    locksAt: locksAt.toISOString(),
+  });
+
+  console.log(
+    `[Simulator] Prediction window OPEN for over ${nextOverNumber} (cycle ${cycle}) until ${locksAt.toISOString()}`,
+  );
+
+  predictionTimer = setTimeout(() => {
+    void lockAndResume();
+  }, PREDICTION_WINDOW_MS);
 }
 
 export const ballSimulator = {
@@ -62,10 +151,28 @@ export const ballSimulator = {
 
     if (!isRunning) {
       isRunning = true;
-      scheduleNextTick();
-      console.log(
-        `[Simulator] Auto-started demo match at seq=${match.currentSeq}, cycle=${match.currentCycle}`,
-      );
+
+      if (
+        match.predictionStatus === PredictionStatus.OPEN &&
+        match.predictionLocksAt
+      ) {
+        const remainingMs = match.predictionLocksAt.getTime() - Date.now();
+        if (remainingMs > 0) {
+          predictionTimer = setTimeout(() => {
+            void lockAndResume();
+          }, remainingMs);
+          console.log(
+            `[Simulator] Resuming open prediction window (${remainingMs}ms remaining)`,
+          );
+        } else {
+          await lockAndResume();
+        }
+      } else {
+        scheduleNextTick();
+        console.log(
+          `[Simulator] Auto-started demo match at seq=${match.currentSeq}, cycle=${match.currentCycle}`,
+        );
+      }
     }
 
     return match;
@@ -94,10 +201,15 @@ export const ballSimulator = {
   async pause(): Promise<Match> {
     isRunning = false;
     clearTimer();
+    clearPredictionTimer();
 
     return prisma.match.update({
       where: { id: DEMO_MATCH_ID },
-      data: { status: MatchStatus.PAUSED },
+      data: {
+        status: MatchStatus.PAUSED,
+        predictionStatus: PredictionStatus.LOCKED,
+        predictionLocksAt: null,
+      },
     });
   },
 
@@ -107,6 +219,7 @@ export const ballSimulator = {
   async reset(resume = true): Promise<Match> {
     isRunning = false;
     clearTimer();
+    clearPredictionTimer();
 
     const current = await prisma.match.findUnique({
       where: { id: DEMO_MATCH_ID },
@@ -121,6 +234,8 @@ export const ballSimulator = {
         totalRuns: 0,
         wickets: 0,
         legalBalls: 0,
+        predictionStatus: PredictionStatus.LOCKED,
+        predictionLocksAt: null,
         status: resume ? MatchStatus.LIVE : MatchStatus.PAUSED,
       },
     });
@@ -174,6 +289,7 @@ export const ballSimulator = {
         const newTotalRuns = match.totalRuns + totalRunsForBall;
         const newWickets = match.wickets + (delivery.isWicket ? 1 : 0);
         const newLegalBalls = match.legalBalls + (delivery.isLegal ? 1 : 0);
+        const overCompleted = delivery.isLegal && newLegalBalls % 6 === 0;
 
         const cycleEnded =
           newLegalBalls >= MAX_OVERS * 6 || newWickets >= MAX_WICKETS;
@@ -188,6 +304,8 @@ export const ballSimulator = {
                 totalRuns: 0,
                 wickets: 0,
                 legalBalls: 0,
+                predictionStatus: PredictionStatus.LOCKED,
+                predictionLocksAt: null,
               }
             : {
                 currentSeq: nextSeq,
@@ -197,16 +315,18 @@ export const ballSimulator = {
               },
         });
 
-        return { ball, match: updatedMatch, cycleEnded };
+        return {
+          ball,
+          match: updatedMatch,
+          cycleEnded,
+          overCompleted,
+          completedCycle: match.currentCycle,
+          completedOverNumber: overNumber,
+          nextOverNumber: Math.floor(newLegalBalls / 6),
+        };
       });
 
       if (!result) return null;
-
-      if (result.cycleEnded) {
-        console.log(
-          `[Simulator] Cycle completed at seq=${result.ball.seq}. Starting cycle ${result.match.currentCycle}`,
-        );
-      }
 
       if (onBallCreated) {
         try {
@@ -214,6 +334,43 @@ export const ballSimulator = {
         } catch (hookError) {
           console.error("[Simulator] onBallCreated hook failed:", hookError);
         }
+      }
+
+      if (result.overCompleted) {
+        try {
+          const scored = await predictionsServices.scoreOver(
+            result.ball.matchId,
+            result.completedCycle,
+            DEFAULT_INNINGS,
+            result.completedOverNumber,
+          );
+          broadcastPredictionScored(scored);
+
+          const { entries } = await predictionsServices.getLeaderboard(
+            result.ball.matchId,
+          );
+          broadcastLeaderboard(result.ball.matchId, entries);
+        } catch (scoreError) {
+          console.error(
+            "[Simulator] Failed to score over predictions:",
+            scoreError,
+          );
+        }
+
+        // Open 15s prediction window for the upcoming over (unless cycle just ended)
+        if (!result.cycleEnded && isRunning) {
+          await openPredictionWindow(
+            result.ball.matchId,
+            result.completedCycle,
+            result.nextOverNumber,
+          );
+        }
+      }
+
+      if (result.cycleEnded) {
+        console.log(
+          `[Simulator] Cycle completed at seq=${result.ball.seq}. Starting cycle ${result.match.currentCycle}`,
+        );
       }
 
       return { ball: result.ball, match: result.match };
@@ -228,6 +385,7 @@ export const ballSimulator = {
   shutdown(): void {
     isRunning = false;
     clearTimer();
+    clearPredictionTimer();
   },
 
   async getStatus() {

@@ -1,4 +1,5 @@
 export type MatchStatus = "UPCOMING" | "LIVE" | "PAUSED" | "COMPLETED";
+export type PredictionStatus = "LOCKED" | "OPEN" | "COMPLETED";
 
 export interface MatchSummary {
   id: string;
@@ -11,6 +12,8 @@ export interface MatchSummary {
   totalRuns: number;
   wickets: number;
   legalBalls: number;
+  predictionStatus?: PredictionStatus;
+  predictionLocksAt?: string | null;
   overs: string;
   runRate: number;
 }

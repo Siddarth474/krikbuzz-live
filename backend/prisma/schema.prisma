@@ -1,7 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
 
 generator client {
   provider = "prisma-client"
@@ -24,6 +20,8 @@ model User {
   password      String
   role          Role           @default(FAN)
   createdAt     DateTime       @default(now())
+
+  predictions Prediction[]
   refreshTokens RefreshToken[]
 }
 
@@ -46,6 +44,12 @@ enum MatchStatus {
   COMPLETED
 }
 
+enum PredictionStatus{
+  LOCKED
+  OPEN
+  COMPLETED
+} 
+
 model Match {
   id          String      @id
   teamA       String
@@ -54,11 +58,17 @@ model Match {
   currentSeq  Int         @default(0)
   currentCycle Int        @default(1)
   cycleStartSeq Int       @default(0)
+  currentInnings Int      @default(1)
   totalRuns   Int         @default(0)
   wickets     Int         @default(0)
   legalBalls  Int         @default(0)
+  predictionStatus   PredictionStatus @default(LOCKED)
+  predictionLocksAt  DateTime?
+  predictions Prediction[]
+
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
+
   balls       Ball[] 
 }
 
@@ -81,4 +91,31 @@ model Ball {
 
   @@unique([matchId, seq])
   @@index([matchId, cycle, overNumber])
+}
+
+enum PredictionBucket {
+  ZERO_TO_FIVE
+  SIX_TO_TEN
+  ELEVEN_PLUS 
+}
+
+model Prediction {
+  id              String @id @default(uuid()) @db.Uuid
+  userId          String @db.Uuid
+  matchId         String
+  cycle           Int
+  innings         Int    @default(1)
+  overNumber      Int
+
+  predictedBucket PredictionBucket
+  points          Int?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  match Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, matchId, cycle, innings, overNumber])
+  @@index([matchId, cycle, innings, overNumber])
 }
