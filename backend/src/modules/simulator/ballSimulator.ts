@@ -15,7 +15,7 @@ import { getNextDelivery } from "./ballScript.js";
 
 const DEMO_MATCH_ID = "demo";
 const TICK_INTERVAL_MS = 3000;
-const PREDICTION_WINDOW_MS = 15_000;
+const PREDICTION_WINDOW_MS = 20_000;
 const DEFAULT_INNINGS = 1;
 const MAX_OVERS = 5;
 const MAX_WICKETS = 10;
@@ -167,6 +167,8 @@ export const ballSimulator = {
         } else {
           await lockAndResume();
         }
+      } else if (match.legalBalls === 0) {
+        await openPredictionWindow(match.id, match.currentCycle, 0);
       } else {
         scheduleNextTick();
         console.log(
@@ -242,7 +244,7 @@ export const ballSimulator = {
 
     if (resume) {
       isRunning = true;
-      scheduleNextTick();
+      await openPredictionWindow(updated.id, updated.currentCycle, 0);
     }
 
     return updated;
@@ -357,7 +359,7 @@ export const ballSimulator = {
           );
         }
 
-        // Open 15s prediction window for the upcoming over (unless cycle just ended)
+        // Open 15s prediction window for the upcoming over (or over 0 of next cycle)
         if (!result.cycleEnded && isRunning) {
           await openPredictionWindow(
             result.ball.matchId,
@@ -371,6 +373,13 @@ export const ballSimulator = {
         console.log(
           `[Simulator] Cycle completed at seq=${result.ball.seq}. Starting cycle ${result.match.currentCycle}`,
         );
+        if (isRunning) {
+          await openPredictionWindow(
+            result.ball.matchId,
+            result.match.currentCycle,
+            0,
+          );
+        }
       }
 
       return { ball: result.ball, match: result.match };

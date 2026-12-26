@@ -27,7 +27,7 @@ export interface ApiErrorResponse {
   success: false;
   statusCode: number;
   message: string;
-  errors?: Array<{ message?: string; path?: Array<string | number> }>;
+  errors?: Array<string | { message?: string; path?: Array<string | number> }>;
   data: null;
 }
 
@@ -47,7 +47,9 @@ export function getApiErrorMessage(
   fallback = "Something went wrong. Please try again."
 ): string {
   if (axios.isAxiosError<ApiErrorResponse>(error)) {
-    const firstIssue = error.response?.data?.errors?.[0]?.message;
+    const firstError = error.response?.data?.errors?.[0];
+    const firstIssue =
+      typeof firstError === "string" ? firstError : firstError?.message;
     return firstIssue || error.response?.data?.message || error.message || fallback;
   }
   if (error instanceof Error) return error.message;

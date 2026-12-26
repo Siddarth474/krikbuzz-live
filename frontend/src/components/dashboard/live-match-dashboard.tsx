@@ -6,8 +6,13 @@ import { DashboardHeader } from "./dashboard-header";
 import { DashboardTabs } from "./dashboard-tabs";
 import { PredictionsLeaderboard } from "./predictions-leaderboard";
 import { ScoreboardCard } from "./scoreboard-card";
-import { applyBallToMatch, type BallEvent, type MatchSummary } from "./types";
+import {
+  applyBallToMatch,
+  type BallEvent,
+  type MatchSummary,
+} from "./types";
 import { useMatchSocket } from "@/hooks/use-match-socket";
+import { chatService, type ChatMessage } from "@/services/chat.service";
 import { matchesService } from "@/services/matches.service";
 import {
   predictionsService,
@@ -19,27 +24,33 @@ import { getApiErrorMessage } from "@/services/auth.service";
 
 const DEMO_MATCH_ID = "demo";
 const MAX_FEED_BALLS = 30;
+const MAX_CHAT_MESSAGES = 30;
 
 export function LiveMatchDashboard() {
   const [match, setMatch] = useState<MatchSummary | null>(null);
   const [balls, setBalls] = useState<BallEvent[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [hasUnreadChat, setHasUnreadChat] = useState(false);
   const [predictionWindow, setPredictionWindow] =
     useState<PredictionOpenPayload | null>(null);
   const [lastScored, setLastScored] = useState<PredictionScoredPayload | null>(
-    null,
+    null
   );
   const [initialSince, setInitialSince] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const currentCycleRef = useRef<number | null>(null);
+  const isChatTabOpenRef = useRef(false);
 
   const refreshMatch = useCallback(async () => {
     try {
       const { matches } = await matchesService.getMatches();
       const selected =
-        matches.find((item) => item.id === DEMO_MATCH_ID) ?? matches[0] ?? null;
+        matches.find((item) => item.id === DEMO_MATCH_ID) ??
+        matches[0] ??
+        null;
 
       if (selected) {
         currentCycleRef.current = selected.currentCycle;
@@ -86,16 +97,21 @@ export function LiveMatchDashboard() {
             });
           }
 
-          // Load initial leaderboard
-          try {
-            const { entries } = await predictionsService.getLeaderboard(
-              selected.id,
-            );
-            if (!cancelled) {
-              setLeaderboard(entries);
+          // Load initial leaderboard and latest 30 chat messages in parallel
+          const [lbResult, chatResult] = await Promise.allSettled([
+            predictionsService.getLeaderboard(selected.id),
+            chatService.getMessages(selected.id),
+          ]);
+
+          if (!cancelled) {
+            if (lbResult.status === "fulfilled") {
+              setLeaderboard(lbResult.value.entries);
             }
-          } catch {
-            // Keep empty leaderboard on initial failure; live updates will fill it
+            if (chatResult.status === "fulfilled") {
+              setChatMessages(
+                chatResult.value.messages.slice(-MAX_CHAT_MESSAGES)
+              );
+            }
           }
         }
       } catch (err) {
@@ -143,7 +159,7 @@ export function LiveMatchDashboard() {
         void refreshMatch();
       }
     },
-    [refreshMatch],
+    [refreshMatch]
   );
 
   const handlePredictionOpen = useCallback((payload: PredictionOpenPayload) => {
@@ -158,15 +174,34 @@ export function LiveMatchDashboard() {
     (payload: PredictionScoredPayload) => {
       setLastScored(payload);
     },
-    [],
+    []
   );
 
   const handleLeaderboardUpdate = useCallback(
     (payload: { matchId: string; entries: LeaderboardEntry[] }) => {
       setLeaderboard(payload.entries);
     },
-    [],
+    []
   );
+
+  const handleChatMessage = useCallback((message: ChatMessage) => {
+    setChatMessages((prev) => {
+      if (prev.some((existing) => existing.id === message.id)) return prev;
+      return [...prev, message].slice(-MAX_CHAT_MESSAGES);
+    });
+
+    if (!isChatTabOpenRef.current) {
+      setHasUnreadChat(true);
+    }
+  }, []);
+
+  const handleChatTabOpen = useCallback(() => {
+    setHasUnreadChat(false);
+  }, []);
+
+  const handleChatTabChange = useCallback((isOpen: boolean) => {
+    isChatTabOpenRef.current = isOpen;
+  }, []);
 
   const { isConnected, socketError } = useMatchSocket({
     matchId: match?.id ?? null,
@@ -177,6 +212,7 @@ export function LiveMatchDashboard() {
     onPredictionLocked: handlePredictionLocked,
     onPredictionScored: handlePredictionScored,
     onLeaderboardUpdate: handleLeaderboardUpdate,
+    onChatMessage: handleChatMessage,
   });
 
   return (
@@ -218,6 +254,11 @@ export function LiveMatchDashboard() {
               balls={balls}
               predictionWindow={predictionWindow}
               lastScored={lastScored}
+              chatMessages={chatMessages}
+              hasUnreadChat={hasUnreadChat}
+              onChatTabOpen={handleChatTabOpen}
+              onChatTabChange={handleChatTabChange}
+              onChatMessageReceived={handleChatMessage}
             />
           </div>
 

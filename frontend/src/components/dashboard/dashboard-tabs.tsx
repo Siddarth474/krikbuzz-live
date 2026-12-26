@@ -3,11 +3,13 @@
 import { Bot, MessageSquare, Radio, Trophy } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { ChatMessage } from "@/services/chat.service";
 import type {
   PredictionOpenPayload,
   PredictionScoredPayload,
 } from "@/services/predictions.service";
 import { BallByBallFeed } from "./ball-by-ball-feed";
+import { ChatPanel } from "./chat-panel";
 import { PredictionsPanel } from "./predictions-panel";
 import type { BallEvent } from "./types";
 
@@ -16,6 +18,11 @@ interface DashboardTabsProps {
   balls: BallEvent[];
   predictionWindow: PredictionOpenPayload | null;
   lastScored: PredictionScoredPayload | null;
+  chatMessages: ChatMessage[];
+  hasUnreadChat: boolean;
+  onChatTabOpen: () => void;
+  onChatTabChange: (isOpen: boolean) => void;
+  onChatMessageReceived: (message: ChatMessage) => void;
 }
 
 const triggerClassName =
@@ -26,9 +33,22 @@ export function DashboardTabs({
   balls,
   predictionWindow,
   lastScored,
+  chatMessages,
+  hasUnreadChat,
+  onChatTabOpen,
+  onChatTabChange,
+  onChatMessageReceived,
 }: DashboardTabsProps) {
   return (
-    <Tabs defaultValue="live-feed" className="gap-4">
+    <Tabs
+      defaultValue="live-feed"
+      onValueChange={(value) => {
+        const isChat = value === "chat";
+        onChatTabChange(isChat);
+        if (isChat) onChatTabOpen();
+      }}
+      className="gap-4"
+    >
       <div className="no-scrollbar -mx-4 overflow-x-auto overflow-y-hidden px-4 py-0.5 sm:mx-0 sm:px-0">
         <TabsList className="h-auto w-max gap-2 bg-transparent p-0">
           <TabsTrigger value="live-feed" className={triggerClassName}>
@@ -48,6 +68,12 @@ export function DashboardTabs({
           <TabsTrigger value="chat" className={triggerClassName}>
             <MessageSquare className="size-4" aria-hidden="true" />
             Chat
+            {hasUnreadChat && (
+              <span
+                aria-label="New chat messages"
+                className="size-2 rounded-full bg-primary"
+              />
+            )}
           </TabsTrigger>
           <TabsTrigger value="ask-ai" className={triggerClassName}>
             <Bot className="size-4" aria-hidden="true" />
@@ -74,9 +100,10 @@ export function DashboardTabs({
       </TabsContent>
 
       <TabsContent value="chat">
-        <TabPlaceholder
-          title="Fan Chat"
-          description="Real-time match chat with AI moderation is coming soon."
+        <ChatPanel
+          matchId={matchId}
+          messages={chatMessages}
+          onMessageReceived={onChatMessageReceived}
         />
       </TabsContent>
 

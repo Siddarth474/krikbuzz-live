@@ -1,6 +1,21 @@
 import type { NextFunction, Request, Response } from "express";
 import { ApiError } from "../utils/apiError.js";
 
+function normalizeErrors(errors: unknown[]): string[] {
+  return errors.map((item) => {
+    if (typeof item === "string") return item;
+    if (
+      item &&
+      typeof item === "object" &&
+      "message" in item &&
+      typeof item.message === "string"
+    ) {
+      return item.message;
+    }
+    return "Invalid input";
+  });
+}
+
 export const errorHandler = (
   err: unknown,
   _req: Request,
@@ -12,7 +27,7 @@ export const errorHandler = (
       success: false,
       statusCode: err.statusCode,
       message: err.message,
-      errors: err.errors,
+      errors: normalizeErrors(err.errors),
       data: null,
     });
     return;

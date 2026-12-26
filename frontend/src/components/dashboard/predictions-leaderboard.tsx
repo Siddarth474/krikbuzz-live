@@ -65,12 +65,12 @@ export function PredictionsLeaderboard({
                 </span>
 
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <span
+                  {/* <span
                     aria-hidden="true"
                     className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-[11px] font-semibold text-foreground ring-1 ring-border"
                   >
                     {getTeamInitials(entry.name)}
-                  </span>
+                  </span> */}
                   <span className="truncate text-sm font-medium text-foreground">
                     {entry.name}
                   </span>

@@ -193,6 +193,20 @@ export function broadcastLeaderboard(
   io.to(getRoomName(matchId)).emit("leaderboard:update", { matchId, entries });
 }
 
+export interface ChatMessagePayload {
+  id: string;
+  matchId: string;
+  userId: string;
+  userName: string;
+  text: string;
+  createdAt: string;
+}
+
+export function broadcastChatMessage(payload: ChatMessagePayload): void {
+  if (!io) return;
+  io.to(getRoomName(payload.matchId)).emit("chat:message", payload);
+}
+
 export function getIO(): Server {
   if (!io) {
     throw new Error("Socket.IO has not been initialized");

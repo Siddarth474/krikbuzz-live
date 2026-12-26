@@ -23,6 +23,7 @@ model User {
 
   predictions Prediction[]
   refreshTokens RefreshToken[]
+  chats ChatMessage[]
 }
 
 model RefreshToken {
@@ -70,6 +71,7 @@ model Match {
   updatedAt   DateTime    @updatedAt
 
   balls       Ball[] 
+  chats ChatMessage[]
 }
 
 model Ball {
@@ -118,4 +120,17 @@ model Prediction {
 
   @@unique([userId, matchId, cycle, innings, overNumber])
   @@index([matchId, cycle, innings, overNumber])
+}
+
+model ChatMessage {
+  id	       String @id @default(uuid()) @db.Uuid
+  userId	   String @db.Uuid
+  matchId	   String
+  message	   String @db.VarChar(500)
+  createdAt	 DateTime @default(now())
+
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match      Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, createdAt])
 }

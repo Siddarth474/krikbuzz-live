@@ -42,9 +42,9 @@ app.use(errorHandler);
 
 httpServer.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
-  ballSimulator.init().catch((err) => {
-    console.error("[Simulator] Failed to initialize demo match:", err);
-  });
+  // ballSimulator.init().catch((err) => {
+  //   console.error("[Simulator] Failed to initialize demo match:", err);
+  // });
 });
 
 const handleShutdown = () => {
