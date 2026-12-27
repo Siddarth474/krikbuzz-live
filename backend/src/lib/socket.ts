@@ -1,11 +1,22 @@
 import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
 import type { Ball } from "../../generated/prisma/client.js";
+import type { CommentaryStatus } from "../../generated/prisma/enums.js";
 import { matchesServices } from "../modules/matches/matches.service.js";
 import type { LeaderboardEntry } from "../modules/predictions/predictions.service.js";
 import { ApiError } from "../utils/apiError.js";
 
-export interface BallMessage extends Ball {
+export interface BallCommentarySummary {
+  content: string | null;
+  status: CommentaryStatus;
+  generatedAt: Date | null;
+}
+
+export interface BallWithCommentary extends Ball {
+  commentary?: BallCommentarySummary | null;
+}
+
+export interface BallMessage extends BallWithCommentary {
   type: "ball";
 }
 
@@ -22,7 +33,7 @@ function getRoomName(matchId: string): string {
   return `match:${matchId}`;
 }
 
-function formatBallMessage(ball: Ball): BallMessage {
+function formatBallMessage(ball: BallWithCommentary): BallMessage {
   return {
     type: "ball",
     ...ball,
@@ -118,7 +129,7 @@ export function initSocket(httpServer: HttpServer): Server {
   return io;
 }
 
-export function broadcastBall(ball: Ball): void {
+export function broadcastBall(ball: BallWithCommentary): void {
   if (!io) return;
 
   const room = getRoomName(ball.matchId);
@@ -205,6 +216,20 @@ export interface ChatMessagePayload {
 export function broadcastChatMessage(payload: ChatMessagePayload): void {
   if (!io) return;
   io.to(getRoomName(payload.matchId)).emit("chat:message", payload);
+}
+
+export interface BallCommentaryPayload {
+  ballId: string;
+  matchId: string;
+  seq: number;
+  content: string | null;
+  status: "GENERATED" | "FAILED";
+  generatedAt: string | null;
+}
+
+export function broadcastBallCommentary(payload: BallCommentaryPayload): void {
+  if (!io) return;
+  io.to(getRoomName(payload.matchId)).emit("ball:commentary", payload);
 }
 
 export function getIO(): Server {

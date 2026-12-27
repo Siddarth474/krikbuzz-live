@@ -1,13 +1,13 @@
 "use client";
 
 import { Bot, MessageSquare, Radio, Trophy } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ChatMessage } from "@/services/chat.service";
 import type {
   PredictionOpenPayload,
   PredictionScoredPayload,
 } from "@/services/predictions.service";
+import { AskMatchPanel } from "./ask-match-panel";
 import { BallByBallFeed } from "./ball-by-ball-feed";
 import { ChatPanel } from "./chat-panel";
 import { PredictionsPanel } from "./predictions-panel";
@@ -108,28 +108,8 @@ export function DashboardTabs({
       </TabsContent>
 
       <TabsContent value="ask-ai">
-        <TabPlaceholder
-          title="Ask the Match"
-          description="Ask questions about scores, wickets, and player stats."
-        />
+        <AskMatchPanel matchId={matchId} />
       </TabsContent>
     </Tabs>
-  );
-}
-
-function TabPlaceholder({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
-  return (
-    <Card className="border-border/80 bg-card shadow-sm">
-      <CardContent className="py-12 text-center">
-        <p className="text-sm font-semibold text-foreground">{title}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
-      </CardContent>
-    </Card>
   );
 }

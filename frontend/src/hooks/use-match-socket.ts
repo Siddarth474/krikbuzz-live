@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
-import type { BallEvent } from "@/components/dashboard/types";
+import type {
+  BallCommentaryPayload,
+  BallEvent,
+} from "@/components/dashboard/types";
 import type { ChatMessage } from "@/services/chat.service";
 import type {
   LeaderboardEntry,
@@ -30,6 +33,7 @@ interface UseMatchSocketOptions {
   onPredictionScored?: (payload: PredictionScoredPayload) => void;
   onLeaderboardUpdate?: (payload: LeaderboardUpdatePayload) => void;
   onChatMessage?: (message: ChatMessage) => void;
+  onBallCommentary?: (payload: BallCommentaryPayload) => void;
 }
 
 export function useMatchSocket({
@@ -42,6 +46,7 @@ export function useMatchSocket({
   onPredictionScored,
   onLeaderboardUpdate,
   onChatMessage,
+  onBallCommentary,
 }: UseMatchSocketOptions) {
   const [isConnected, setIsConnected] = useState(false);
   const [socketError, setSocketError] = useState<string | null>(null);
@@ -55,6 +60,7 @@ export function useMatchSocket({
   const onPredictionScoredRef = useRef(onPredictionScored);
   const onLeaderboardUpdateRef = useRef(onLeaderboardUpdate);
   const onChatMessageRef = useRef(onChatMessage);
+  const onBallCommentaryRef = useRef(onBallCommentary);
 
   useEffect(() => {
     onBallRef.current = onBall;
@@ -79,6 +85,10 @@ export function useMatchSocket({
   useEffect(() => {
     onChatMessageRef.current = onChatMessage;
   }, [onChatMessage]);
+
+  useEffect(() => {
+    onBallCommentaryRef.current = onBallCommentary;
+  }, [onBallCommentary]);
 
   useEffect(() => {
     if (!enabled || !matchId) return;
@@ -154,6 +164,10 @@ export function useMatchSocket({
 
     socket.on("chat:message", (payload: ChatMessage) => {
       onChatMessageRef.current?.(payload);
+    });
+
+    socket.on("ball:commentary", (payload: BallCommentaryPayload) => {
+      onBallCommentaryRef.current?.(payload);
     });
 
     // Ensure auto-reconnect requests only balls missed after lastSeqRef

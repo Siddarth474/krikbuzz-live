@@ -1,21 +1,17 @@
+import { z } from "zod";
+import type { CommentaryJobData } from "../../lib/bullmq.js";
 import { getGeminiClient, getGeminiModel } from "../../lib/gemini.js";
 import { prisma } from "../../lib/prisma.js";
 import { ApiError } from "../../utils/apiError.js";
+import { batchCommentaryResponseSchema } from "./ai.schema.js";
 import { buildMatchFacts } from "./matchFacts.js";
+import {
+  ASK_SYSTEM_INSTRUCTION,
+  COMMENTARY_SYSTEM_INSTRUCTION,
+} from "./prompt.js";
 
 const ASK_TIMEOUT_MS = 8000;
-
-const ASK_SYSTEM_INSTRUCTION = `
-You are "Ask the Match", a factual live cricket assistant for Krikbuzz Live.
-You will receive a MATCH_DATA JSON object built directly from the database for the current cycle of the match.
-
-Strict rules:
-1. Answer ONLY using the facts and balls present in MATCH_DATA.
-2. NEVER invent, guess, extrapolate, or use outside cricket knowledge (no career stats, ages, stadium/venue, toss, weather, umpires, historical records, or future predictions).
-3. Prefer the pre-computed summaries (scoreboard, batters, bowlers, fallOfWickets, overSummaries) when applicable; use the "balls" array for specific delivery/matchup questions.
-4. If the question cannot be answered strictly from MATCH_DATA, clearly refuse by stating that this information isn't available in the stored match data.
-5. Keep your answer concise (1 to 3 sentences) and cite exact numbers from MATCH_DATA.
-`.trim();
+const COMMENTARY_TIMEOUT_MS = 8000;
 
 async function askGeminiWithTimeout(
   facts: ReturnType<typeof buildMatchFacts>,
@@ -92,5 +88,59 @@ export const aiServices = {
         "Ask the Match is temporarily unavailable. Please try again shortly.",
       );
     }
+  },
+
+  async generateBallCommentariesBatch(
+    balls: CommentaryJobData[],
+  ): Promise<Map<string, string>> {
+    const ai = getGeminiClient();
+    const model = getGeminiModel();
+
+    const payload = balls.map((ball) => ({
+      ballId: ball.ballId,
+      over: `${ball.overNumber}.${ball.ballNumber}`,
+      batter: ball.batterName,
+      bowler: ball.bowlerName,
+      batterRuns: ball.batterRuns,
+      extras: ball.extras,
+      totalRuns: ball.totalRuns,
+      isWicket: ball.isWicket,
+      isLegal: ball.isLegal,
+    }));
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      setTimeout(
+        () => reject(new Error("Gemini commentary batch timed out")),
+        COMMENTARY_TIMEOUT_MS,
+      );
+    });
+
+    const response = await Promise.race([
+      ai.models.generateContent({
+        model,
+        contents: JSON.stringify(payload),
+        config: {
+          systemInstruction: COMMENTARY_SYSTEM_INSTRUCTION,
+          responseMimeType: "application/json",
+          responseJsonSchema: z.toJSONSchema(batchCommentaryResponseSchema),
+        },
+      }),
+      timeoutPromise,
+    ]);
+
+    const rawText = response.text;
+    if (!rawText) {
+      throw new Error("Gemini returned an empty commentary response");
+    }
+
+    const parsedJson: unknown = JSON.parse(rawText);
+    const validated = batchCommentaryResponseSchema.safeParse(parsedJson);
+    if (!validated.success) {
+      throw new Error("Gemini commentary response failed Zod validation");
+    }
+
+    return new Map(
+      validated.data.commentaries.map((entry) => [entry.ballId, entry.line]),
+    );
   },
 };

@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import type { AuthenticatedRequest } from "../../middlewares/authenticate.js";
 import { ApiError } from "../../utils/apiError.js";
 import { ApiResponse } from "../../utils/apiResponse.js";
 import { loginSchema, signupSchema } from "./auth.schema.js";
@@ -92,6 +93,37 @@ export const authControllers = {
         .json(
           new ApiResponse(200, { user, accessToken }, "Token refreshed"),
         );
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async logout(req: Request, res: Response, next: NextFunction) {
+    try {
+      const token = req.cookies?.refreshToken || req.body?.refreshToken;
+      await authServices.logout(token);
+
+      res.clearCookie("accessToken", cookieOptions);
+      res.clearCookie("refreshToken", cookieOptions);
+
+      return res
+        .status(200)
+        .json(new ApiResponse(200, null, "Logged out successfully"));
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async me(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        return next(new ApiError(401, "Authentication required"));
+      }
+
+      const user = await authServices.getMe(req.user.userId);
+      return res
+        .status(200)
+        .json(new ApiResponse(200, { user }, "Current user fetched"));
     } catch (error) {
       next(error);
     }

@@ -56,12 +56,46 @@ export function getApiErrorMessage(
   return fallback;
 }
 
+const USER_STORAGE_KEY = "krikbuzz_user";
+
+function saveStoredUser(user: AuthUser): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function getStoredUser(): AuthUser | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(USER_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+export function clearStoredUser(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(USER_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export const authService = {
   async signup(input: SignupInput): Promise<ApiResponse<AuthData>> {
     const { data } = await api.post<ApiResponse<AuthData>>(
       "/api/auth/signup",
       input
     );
+    if (data.data?.user) {
+      saveStoredUser(data.data.user);
+    }
     return data;
   },
 
@@ -70,11 +104,43 @@ export const authService = {
       "/api/auth/login",
       input
     );
+    if (data.data?.user) {
+      saveStoredUser(data.data.user);
+    }
     return data;
   },
 
   async refresh(): Promise<ApiResponse<AuthData>> {
     const { data } = await api.post<ApiResponse<AuthData>>("/api/auth/refresh");
+    if (data.data?.user) {
+      saveStoredUser(data.data.user);
+    }
     return data;
+  },
+
+  async logout(): Promise<void> {
+    try {
+      await api.post("/api/auth/logout");
+    } finally {
+      clearStoredUser();
+    }
+  },
+
+  async me(): Promise<AuthUser | null> {
+    try {
+      const { data } = await api.get<ApiResponse<{ user: AuthUser }>>(
+        "/api/auth/me"
+      );
+      const user = data.data?.user ?? null;
+      if (user) {
+        saveStoredUser(user);
+      } else {
+        clearStoredUser();
+      }
+      return user;
+    } catch {
+      clearStoredUser();
+      return null;
+    }
   },
 };

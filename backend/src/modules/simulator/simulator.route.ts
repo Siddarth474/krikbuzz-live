@@ -6,7 +6,6 @@ import { simulatorControllers } from "./simulator.controller.js";
 
 const simulatorRouter = Router();
 
-simulatorRouter.get("/status", simulatorControllers.getStatus);
 simulatorRouter.post(
   "/start",
   authenticate,

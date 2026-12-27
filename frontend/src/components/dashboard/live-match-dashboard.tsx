@@ -8,6 +8,7 @@ import { PredictionsLeaderboard } from "./predictions-leaderboard";
 import { ScoreboardCard } from "./scoreboard-card";
 import {
   applyBallToMatch,
+  type BallCommentaryPayload,
   type BallEvent,
   type MatchSummary,
 } from "./types";
@@ -203,6 +204,23 @@ export function LiveMatchDashboard() {
     isChatTabOpenRef.current = isOpen;
   }, []);
 
+  const handleBallCommentary = useCallback((payload: BallCommentaryPayload) => {
+    setBalls((prev) =>
+      prev.map((ball) =>
+        ball.id === payload.ballId || ball.seq === payload.seq
+          ? {
+              ...ball,
+              commentary: {
+                content: payload.content,
+                status: payload.status,
+                generatedAt: payload.generatedAt,
+              },
+            }
+          : ball
+      )
+    );
+  }, []);
+
   const { isConnected, socketError } = useMatchSocket({
     matchId: match?.id ?? null,
     initialSince: initialSince ?? 0,
@@ -213,6 +231,7 @@ export function LiveMatchDashboard() {
     onPredictionScored: handlePredictionScored,
     onLeaderboardUpdate: handleLeaderboardUpdate,
     onChatMessage: handleChatMessage,
+    onBallCommentary: handleBallCommentary,
   });
 
   return (

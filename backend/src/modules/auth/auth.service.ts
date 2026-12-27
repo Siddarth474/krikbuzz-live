@@ -175,4 +175,37 @@ export const authServices = {
       refreshToken: newRefreshToken,
     };
   },
+
+  async logout(refreshToken?: string) {
+    if (!refreshToken) return;
+
+    await prisma.refreshToken.updateMany({
+      where: {
+        token: refreshToken,
+        revoked: false,
+      },
+      data: {
+        revoked: true,
+      },
+    });
+  },
+
+  async getMe(userId: string) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        createdAt: true,
+      },
+    });
+
+    if (!user) {
+      throw new ApiError(404, "User not found");
+    }
+
+    return user;
+  },
 };

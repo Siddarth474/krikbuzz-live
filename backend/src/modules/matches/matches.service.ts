@@ -42,6 +42,15 @@ export const matchesServices = {
         seq: { gt: since },
       },
       orderBy: { seq: "asc" },
+      include: {
+        commentary: {
+          select: {
+            content: true,
+            status: true,
+            generatedAt: true,
+          },
+        },
+      },
     });
 
     return { balls };

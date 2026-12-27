@@ -18,6 +18,23 @@ export interface MatchSummary {
   runRate: number;
 }
 
+export type CommentaryStatus = "PENDING" | "GENERATED" | "FAILED";
+
+export interface BallCommentary {
+  content: string | null;
+  status: CommentaryStatus;
+  generatedAt: string | null;
+}
+
+export interface BallCommentaryPayload {
+  ballId: string;
+  matchId: string;
+  seq: number;
+  content: string | null;
+  status: "GENERATED" | "FAILED";
+  generatedAt: string | null;
+}
+
 export interface BallEvent {
   id: string;
   matchId: string;
@@ -33,6 +50,7 @@ export interface BallEvent {
   isWicket: boolean;
   isLegal: boolean;
   createdAt: string;
+  commentary?: BallCommentary | null;
 }
 
 export function getTeamCode(name: string): string {

@@ -9,3 +9,16 @@ export const askMatchSchema = z.object({
 });
 
 export type AskMatchInput = z.infer<typeof askMatchSchema>;
+
+export const batchCommentaryResponseSchema = z.object({
+  commentaries: z.array(
+    z.object({
+      ballId: z.string().min(1),
+      line: z.string().trim().min(1),
+    }),
+  ),
+});
+
+export type BatchCommentaryResponse = z.infer<
+  typeof batchCommentaryResponseSchema
+>;

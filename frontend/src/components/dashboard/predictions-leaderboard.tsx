@@ -1,7 +1,6 @@
 import { Trophy } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { LeaderboardEntry } from "@/services/predictions.service";
-import { getTeamInitials } from "./types";
 
 interface PredictionsLeaderboardProps {
   entries: LeaderboardEntry[];

@@ -1,4 +1,4 @@
-import { Type } from "@google/genai";
+import { z } from "zod";
 import { getGeminiClient, getGeminiModel } from "../../lib/gemini.js";
 import { prisma } from "../../lib/prisma.js";
 import {
@@ -6,6 +6,7 @@ import {
   type ChatMessagePayload,
 } from "../../lib/socket.js";
 import { ApiError } from "../../utils/apiError.js";
+import { MODERATION_SYSTEM_INSTRUCTION } from "../ai/prompt.js";
 import {
   moderationResultSchema,
   type ModerationResult,
@@ -13,21 +14,6 @@ import {
 
 const DEFAULT_CHAT_LIMIT = 30;
 const MODERATION_TIMEOUT_MS = 5000;
-
-const MODERATION_SYSTEM_INSTRUCTION = `
-You are a strict real-time chat moderator for a live cricket match app called Krikbuzz Live.
-Evaluate the user's message and decide if it should be allowed or blocked.
-
-Block messages containing:
-- Abusive language, profanity, or slurs (in English, Hindi, or Hinglish)
-- Hate speech, discrimination, or harassment
-- Threats or violent language
-- Explicit sexual content or obvious spam/scam links
-
-Allow normal cricket banter, cheering, criticism of shots/bowling, and friendly jokes.
-Respond ONLY with JSON matching the schema: { "allowed": boolean, "reason": string | null }.
-When allowed is false, give a short, polite reason (under 12 words).
-`.trim();
 
 const BLOCKED_KEYWORDS = [
   "fuck",
@@ -87,14 +73,7 @@ async function moderateWithTimeout(text: string): Promise<ModerationResult> {
       config: {
         systemInstruction: MODERATION_SYSTEM_INSTRUCTION,
         responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            allowed: { type: Type.BOOLEAN },
-            reason: { type: Type.STRING, nullable: true },
-          },
-          required: ["allowed"],
-        },
+        responseJsonSchema: z.toJSONSchema(moderationResultSchema),
       },
     }),
     timeoutPromise,
