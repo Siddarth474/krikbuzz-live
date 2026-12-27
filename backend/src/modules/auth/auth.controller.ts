@@ -5,10 +5,12 @@ import { ApiResponse } from "../../utils/apiResponse.js";
 import { loginSchema, signupSchema } from "./auth.schema.js";
 import { authServices } from "./auth.service.js";
 
+const isProduction = process.env.NODE_ENV === "production";
+
 const cookieOptions = {
   httpOnly: true,
-  sameSite: "lax" as const,
-  secure: process.env.NODE_ENV === "production",
+  sameSite: (isProduction ? "none" : "lax") as "none" | "lax",
+  secure: isProduction,
 };
 
 const setAuthCookies = (
